@@ -141,7 +141,7 @@ export function worldsHTML(p: Progress, w: Wallet, stats: Stats | null = null, n
   // 12月は いちばん上に、クリスマス限定のカード(設計書 43章)
   const xs = playable(XMAS_STAGE), xc = p.clearedCount(XMAS_STAGE);
   const event = xmasOpen(now)
-    ? `<button class="hs-world hs-event${xc === xs.length ? ' done' : ''}" style="--wc:#c81e2a" data-action="world" data-stage="${XMAS_STAGE}"><span class="hs-wno">🎄 クリスマス限定</span><b>鹿ソリ 大滑走</b><small>夜の雪山から、空の 光の道へ(12月だけ)</small><span class="hs-wstate">${xc} / ${xs.length} クリア</span></button>`
+    ? `<button class="hs-world hs-event${xc === xs.length ? ' done' : ''}" style="--wc:#c81e2a" data-action="world" data-stage="${XMAS_STAGE}"><span class="hs-wno">🎄 クリスマス限定</span><b>鹿ソリ 大滑走</b><small>夜の雪山から、空の 光の道へ</small><span class="hs-wstate">${xc} / ${xs.length} クリア</span></button>`
     : '';
   return shell(w, 'worlds', `<h2 class="hs-title">ワールドを えらぶ</h2><div class="hs-worlds">${event}${cards}</div>`);
 }

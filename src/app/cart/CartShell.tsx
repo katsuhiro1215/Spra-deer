@@ -105,7 +105,7 @@ export function CartShell() {
 
         <div className="ks-overlay on" data-ks="start">
           <div className="ks-card">
-            <p className="ks-badge">WORLD 8 鹿と暴走トロッコ</p>
+            <p className="ks-badge" data-ks="s-badge">WORLD 8 鹿と暴走トロッコ</p>
             <h1 data-ks="s-title" />
             <p className="ks-lead" data-ks="s-lead" />
             <p className="ks-prem-note" data-ks="s-prem" />

@@ -746,16 +746,24 @@ export class CartView {
     const puffMat = new THREE.SpriteMaterial({ map: softDot(), color: this.xmas ? 0xa8b8e2 : 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
     this.disposables.push(seaMat, puffMat, puffMat.map!);
     const rnd = mulberry(7788);
-    for (const g of seas) {
+    // クリスマス(空のレーン): 道は 下りつづけるので、雲の海は 1枚だけ、道のいちばん低い所より下に置く
+    // (区間ごとの高さだと、ゴールの広場が 先の雲に しずんでしまった)
+    let xmasSeaY = Infinity;
+    if (this.xmas) for (let s = 0; s <= this.track.length; s += 10) xmasSeaY = Math.min(xmasSeaY, this.frame(s, this.f, false).o.y - 16);
+    for (const [k, g] of seas.entries()) {
       const mid = this.frame((g.from + g.to) / 2, this.f, false).o;
-      const geo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2);
-      // 尾根の左右 30m あたりから先が、雲にしずむ高さ
-      const sea = new THREE.Mesh(geo, seaMat); sea.position.set(mid.x, mid.y - 16, mid.z);
-      this.scene.add(sea); this.disposables.push(geo);
+      const seaY = this.xmas ? xmasSeaY : mid.y - 16;
+      if (!this.xmas || k === 0) {
+        const size = this.xmas ? 4000 : 1400;
+        const geo = new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2);
+        // 尾根の左右 30m あたりから先が、雲にしずむ高さ
+        const sea = new THREE.Mesh(geo, seaMat); sea.position.set(mid.x, seaY, mid.z);
+        this.scene.add(sea); this.disposables.push(geo);
+      }
       for (let i = 0; i < 60; i++) {
         const a = rnd() * Math.PI * 2, r = 45 + rnd() * 420;
         const sp = new THREE.Sprite(puffMat);
-        sp.position.set(mid.x + Math.cos(a) * r, mid.y - 15 + rnd() * 4, mid.z + Math.sin(a) * r);
+        sp.position.set(mid.x + Math.cos(a) * r, seaY + 1 + rnd() * 4, mid.z + Math.sin(a) * r);
         sp.scale.set(40 + rnd() * 50, 10 + rnd() * 8, 1);
         this.scene.add(sp);
       }
@@ -1024,7 +1032,7 @@ export class CartView {
         const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; this.scene.add(pts); this.disposables.push(geo);
       };
       big(this.track.length + 22, -9, 2.6);
-      big(18, 8, 1.6);
+      big(40, 16, 1.6); // カメラが 枝の中を 通らないよう、道から はなす
     }
   }
 

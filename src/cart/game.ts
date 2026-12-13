@@ -27,7 +27,7 @@ const FAIL_TEXT: Record<string, [string, string]> = {
 const CHASER_NAME = { boulder: '大岩', avalanche: 'なだれ' } as const;
 /** クリスマスの面(ソリ): 案内の文を ソリの言葉に(線路→道・黄色い枕木→赤白の しま・岩→雪だるま・倒木→雪の丸太) */
 const SLED_WORDS: [RegExp, string][] = [
-  [/黄色い枕木/g, '赤白の しま'], [/黄色で/g, 'しまで'], [/線路/g, '道'], [/トロッコ/g, 'ソリ'], [/車輪が 浮いている/g, 'ソリが 浮いている'],
+  [/線路の切れ目・岩/g, '道の切れ目・じゃまもの'], [/黄色い枕木/g, '赤白の しま'], [/黄色で/g, 'しまで'], [/線路/g, '道'], [/トロッコ/g, 'ソリ'], [/車輪が 浮いている/g, 'ソリが 浮いている'],
   [/岩と 倒木/g, '雪だるまと 丸太'], [/岩が！/g, 'じゃまものが！'], [/倒木だ！/g, 'じゃまものだ！'], [/脱線した/g, 'ひっくり返った'],
 ];
 export const sledText = (m: string): string => SLED_WORDS.reduce((t, [a, b]) => t.replace(a, b), m);
@@ -50,7 +50,13 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
   const nextLevel = idx >= 0 ? list[idx + 1] as CartLevel | undefined : undefined;
   const label = (id: string) => (xmas ? xmasLabel(id) : id);
   // 面えらびへ もどるリンク(クリスマスは そのページ)
-  if (xmas) root.querySelectorAll<HTMLAnchorElement>('a.ks-link').forEach(a => { a.href = `/#world-${XMAS_STAGE}`; });
+  if (xmas) {
+    root.querySelectorAll<HTMLAnchorElement>('a.ks-link').forEach(a => { a.href = `/#world-${XMAS_STAGE}`; });
+    // はじめのカード: 見出しの札と 操作の説明も ソリの言葉に
+    q('s-badge').textContent = '🎄 クリスマス限定 鹿ソリ 大滑走';
+    root.querySelectorAll('.ks-how li').forEach(li => { li.innerHTML = sledText(li.innerHTML); });
+    document.title = '鹿ソリ 大滑走｜Spraと鹿。';
+  }
   // 追いかけっこ(仲間の鹿の面): 鹿は 前のトロッコに乗っている。ダッシュは Spra が こぐ
   const pu = track.pursuit, friendName = pu ? friendOf(pu.friend)?.name ?? '鹿' : '';
   const obstacleById = new Map(track.obstacles.map(o => [o.id, o]));
