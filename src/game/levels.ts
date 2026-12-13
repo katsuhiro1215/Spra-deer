@@ -2,6 +2,7 @@ import { FIELD } from './stage.ts';
 import type { ArenaDefinition, HungryDefinition, LineDefinition, NightDefinition, SenbeiDefinition } from './stage.ts';
 import { FRIEND_RUN_LEVELS, RUNNER_LEVELS } from '../runner/levels.ts';
 import { CART_LEVELS, CART_PLANNED, PURSUIT_LEVELS } from '../cart/levels.ts';
+import { XMAS_LEVELS, XMAS_STAGE } from '../cart/xmas.ts';
 import { SUMO_LEVELS, SUMO_PLANNED } from '../sumo/levels.ts';
 import { JUMP_LEVELS, JUMP_PLANNED } from '../jump/levels.ts';
 import { LOST_LEVELS, LOST_PLANNED } from '../lost/levels.ts';
@@ -1110,6 +1111,8 @@ export const STAGES: { stage: number; title: string; slots: LevelSlot[] }[] = [
       ...PURSUIT_LEVELS.map(l => ({ id: l.id, title: l.title, summary: l.summary, runnerId: l.id, page: '/cart/', bonus: true })),
     ],
   },
+  // クリスマス限定「鹿ソリ 大滑走」(設計書 43章。12月だけ。ワールド一覧の 1〜8 には出さず、ワールドえらびの いちばん上のカードから入る)
+  { stage: XMAS_STAGE, title: '鹿ソリ 大滑走', slots: XMAS_LEVELS.map(l => ({ id: l.id, title: l.title, summary: l.summary, runnerId: l.id, page: '/cart/' })) },
 ];
 
 /** 遊べる面だけを、遊ぶ順に並べたもの。 */

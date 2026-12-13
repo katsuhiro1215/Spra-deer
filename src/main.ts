@@ -6,6 +6,7 @@ import { Progress } from './progress.ts';
 import { Wallet, clearRewards } from './wallet.ts';
 import { Closet, costumeOf, type Who } from './closet.ts';
 import { friendOf, type FriendId } from './friends.ts';
+import { XMAS_STAGE, xmasOpen } from './cart/xmas.ts';
 import { titleHTML, homeHTML, worldsHTML, worldHTML, shopHTML, friendsHTML, settingsHTML, tiredHTML, statusBar, type Tab } from './home.ts';
 import { loadSeasonPick, saveSeasonPick, type SeasonPick } from './season.ts';
 import { AccountController } from './account/controller.ts';
@@ -216,6 +217,8 @@ class Park extends Phaser.Scene {
   private home() { this.idle('select'); this.current = () => this.home(); el('overlay').innerHTML = homeHTML(progress, wallet, new Date(), this.account.signedIn ? this.account.acc.profileName : null, closet); }
   private world_(stage: number) {
     if (!(stage > 0)) { this.home(); return; }
+    // クリスマス限定は 12月だけ(それ以外の月は ワールドえらびへ)
+    if (stage === XMAS_STAGE && !xmasOpen(new Date())) { this.tab('worlds'); return; }
     this.idle('select'); this.lastStage = stage; this.current = () => this.world_(stage);
     void this.account.loadStats();
     el('overlay').innerHTML = worldHTML(stage, progress, wallet, { needsLogin: id => this.account.needsLogin(id), stats: this.account.stats, ranking: this.account.enabled && this.account.signedIn });

@@ -1,6 +1,7 @@
 // ホームまわりの画面(設計書 25-5)。トップ・ホーム・ワールドの面えらび・お店・なかま・せってい。
 // HTML の文字列を返すだけ。ボタンの動き(data-action)は main.ts が受ける。
 import { STAGES } from './game/levels.ts';
+import { XMAS_STAGE, xmasLabel, xmasOpen } from './cart/xmas.ts';
 import type { Progress } from './progress.ts';
 import { POTION, STAMINA_MAX, STAMINA_FAIL, waitText, type Wallet } from './wallet.ts';
 import pkg from '../package.json';
@@ -123,7 +124,7 @@ export function homeHTML(p: Progress, w: Wallet, now = new Date(), player: strin
 }
 
 /** ワールドえらび: ワールド1〜8のカード */
-export function worldsHTML(p: Progress, w: Wallet, stats: Stats | null = null): string {
+export function worldsHTML(p: Progress, w: Wallet, stats: Stats | null = null, now = new Date()): string {
   const cards = WORLDS.map(wd => {
     const slots = wd.stage ? playable(wd.stage) : [];
     if (!slots.length) {
@@ -137,7 +138,12 @@ export function worldsHTML(p: Progress, w: Wallet, stats: Stats | null = null): 
     const played = plays ? `<span class="hs-wplays">みんなで ${plays.toLocaleString()}回</span>` : '';
     return `<button class="hs-world${needs > 0 ? ' locked' : ''}${cleared === slots.length ? ' done' : ''}" style="--wc:${wd.color}" data-action="world" data-stage="${wd.stage}"${needs > 0 ? ' aria-disabled="true"' : ''}><span class="hs-wno">WORLD ${wd.no}</span><b>${wd.name}</b><small>${wd.play}</small><span class="hs-wstate">${state}</span>${played}</button>`;
   }).join('');
-  return shell(w, 'worlds', `<h2 class="hs-title">ワールドを えらぶ</h2><div class="hs-worlds">${cards}</div>`);
+  // 12月は いちばん上に、クリスマス限定のカード(設計書 43章)
+  const xs = playable(XMAS_STAGE), xc = p.clearedCount(XMAS_STAGE);
+  const event = xmasOpen(now)
+    ? `<button class="hs-world hs-event${xc === xs.length ? ' done' : ''}" style="--wc:#c81e2a" data-action="world" data-stage="${XMAS_STAGE}"><span class="hs-wno">🎄 クリスマス限定</span><b>鹿ソリ 大滑走</b><small>夜の雪山から、空の 光の道へ(12月だけ)</small><span class="hs-wstate">${xc} / ${xs.length} クリア</span></button>`
+    : '';
+  return shell(w, 'worlds', `<h2 class="hs-title">ワールドを えらぶ</h2><div class="hs-worlds">${event}${cards}</div>`);
 }
 
 /** ワールドの面えらび */
@@ -145,8 +151,10 @@ export function worldsHTML(p: Progress, w: Wallet, stats: Stats | null = null): 
 export type WorldExtras = { needsLogin?: (id: string) => boolean; stats?: Stats | null; ranking?: boolean };
 
 export function worldHTML(stage: number, p: Progress, w: Wallet, ex: WorldExtras = {}): string {
-  const wd = WORLDS.find(x => x.stage === stage);
+  const xmas = stage === XMAS_STAGE;
+  const wd = xmas ? { no: 0, name: '鹿ソリ 大滑走', color: '#c81e2a' } : WORLDS.find(x => x.stage === stage);
   const group = stageOf(stage);
+  const lb = (id: string) => (xmas ? xmasLabel(id) : id);
   const slots = group?.slots ?? [];
   const cards = slots.map(slot => {
     if (!slot.level && !slot.runnerId) return `<div class="level-card soon"><b>${slot.id}</b><span class="lv-name">${slot.title}<small>準備中</small></span></div>`;
@@ -154,11 +162,12 @@ export function worldHTML(stage: number, p: Progress, w: Wallet, ex: WorldExtras
     const fr = unlockedBy(slot.id);
     const status = !open ? (fr ? `🔒 ${fr.name}を 仲間にすると` : 'ロック中') : login ? '🔑 ログインで あそべる' : record.best !== null ? `ベスト ${record.best.toFixed(1)}秒` : '未クリア';
     const action = login ? 'need-login' : slot.runnerId ? 'run' : 'start';
-    const card = `<button class="level-card${record.clears ? ' done' : ''}${login ? ' need-login' : ''}" data-action="${action}" data-level="${slot.id}"${open ? '' : ' disabled'}><b>${slot.id}</b><span class="lv-name">${slot.title}<small>${slot.summary}</small>${statsLine(ex.stats ?? null, slot.id)}</span><span class="lv-best">${status}</span></button>`;
-    return ex.ranking ? `<div class="level-row">${card}<button class="lv-rank" data-action="ranking" data-level="${slot.id}" aria-label="${slot.id} の ランキング">🏆</button></div>` : card;
+    const card = `<button class="level-card${record.clears ? ' done' : ''}${login ? ' need-login' : ''}" data-action="${action}" data-level="${slot.id}"${open ? '' : ' disabled'}><b>${lb(slot.id)}</b><span class="lv-name">${slot.title}<small>${slot.summary}</small>${statsLine(ex.stats ?? null, slot.id)}</span><span class="lv-best">${status}</span></button>`;
+    // クリスマスの面は ランキングなし(Spra Go に 送っていない)
+    return ex.ranking && !xmas ? `<div class="level-row">${card}<button class="lv-rank" data-action="ranking" data-level="${slot.id}" aria-label="${slot.id} の ランキング">🏆</button></div>` : card;
   }).join('');
   const total = playable(stage).length;
-  return shell(w, 'worlds', `<div class="hs-world-head" style="--wc:${wd?.color ?? '#5db443'}"><button class="secondary" data-action="worlds">← ワールド</button><div><span class="hs-wno">WORLD ${wd?.no ?? stage}</span><h2>${wd?.name ?? group?.title ?? ''}</h2></div><span class="count">${p.clearedCount(stage)} / ${total}</span></div><div class="levels">${cards}</div>`, 'world-screen');
+  return shell(w, 'worlds', `<div class="hs-world-head" style="--wc:${wd?.color ?? '#5db443'}"><button class="secondary" data-action="worlds">← ワールド</button><div><span class="hs-wno">${xmas ? '🎄 クリスマス限定' : `WORLD ${wd?.no ?? stage}`}</span><h2>${wd?.name ?? group?.title ?? ''}</h2></div><span class="count">${p.clearedCount(stage)} / ${total}</span></div><div class="levels">${cards}</div>`, 'world-screen');
 }
 
 /** 体力が足りないとき(面を始める前) */

@@ -16,7 +16,7 @@ export function CartShell() {
     let stop: (() => void) | undefined;
     let cancelled = false;
     // three.js はブラウザ側でだけ読み込む。面は /cart/?level=8-1 のように指定する(無ければ8-1)
-    Promise.all([import('../../cart/game.ts'), import('../../cart/levels.ts')]).then(([game, levels]) => {
+    Promise.all([import('../../cart/game.ts'), import('../../cart/levels.ts'), import('../../cart/xmas.ts')]).then(([game, levels, xmas]) => {
       if (cancelled || !ref.current) return;
       const id = new URLSearchParams(window.location.search).get('level') ?? '8-1';
       const level = levels.cartById(id) ?? levels.CART_LEVELS[0];
@@ -25,6 +25,8 @@ export function CartShell() {
       // 仲間の鹿の面は、その鹿を持っているときだけ
       const fr = unlockedBy(level.id);
       if (fr && !ownsFriend(fr.id)) { location.replace('/#worlds'); return; }
+      // クリスマス限定の面は 12月だけ(設計書 43章)
+      if (level.track.look === 'xmas' && !xmas.xmasOpen(new Date())) { location.replace('/#worlds'); return; }
       stop = game.startCart(ref.current, level);
       setReady(true);
     });

@@ -43,6 +43,8 @@ export const BAL = {
   couple: 3, coupledBrake: 0.7, wrongCap: 0.7, forkLean: 0.3, stopV: 0.6, deerCurve: 0.85, hitchGap: 2.6,
   // 十二星座のモンスター: 線路の上のものを こえるのに要る高さ(わきのものは 枝と同じ leanDodge で よける)
   foeClear: 1.0,
+  // 氷の区間(クリスマスの面): ブレーキのききの割合と、車輪(そり板)の抵抗の割合
+  iceBrake: 0.3, iceRoll: 0.3,
 } as const;
 
 /** 追いかけっこの ★: 谷のふちまでの道のりの、どこで追いついたか(早いほど多い。コースを約3000mに のばしたので 80%・90%) */
@@ -230,11 +232,13 @@ export class CartRun {
       }
     } else {
       const p = tr.at(this.s);
-      let a = -BAL.g * Math.sin(p.pitch) - BAL.roll - BAL.drag * this.v * this.v;
+      const ice = tr.iceAt(this.s);
+      let a = -BAL.g * Math.sin(p.pitch) - BAL.roll * (1 - (1 - BAL.iceRoll) * ice) - BAL.drag * this.v * this.v;
       // 追いかけっこの面は、鹿が引かない(鹿も前のトロッコに乗っている)。坂だけで走る
       if (!tr.pursuit && this.v < BAL.vPull) a += BAL.pull * (1 - this.v / BAL.vPull);
       // 雪の上では、ブレーキが半分しかきかない(すべる)。連結したあとは2台ぶん重く、ききが弱い
-      if (this.braking) a -= BAL.brake * (1 - BAL.snowSlip * tr.snowAt(this.s)) * (this.coupled ? BAL.coupledBrake : 1);
+      // 氷の上では、ほとんど きかない
+      if (this.braking) a -= BAL.brake * (1 - BAL.snowSlip * tr.snowAt(this.s)) * (1 - (1 - BAL.iceBrake) * ice) * (this.coupled ? BAL.coupledBrake : 1);
       if (this.dashT > 0) a += BAL.dashAcc;
       this.v += a * dt;
       let cap = this.dashT > 0 ? this.vDash : this.vMax;

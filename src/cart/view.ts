@@ -32,6 +32,14 @@ const THEMES: Record<string, Partial<Theme>> = {
   piko: { grass: 0x7a8a3c, grass2: 0xc07a3a, maples: [0xe8822b, 0xf09a30, 0xd4472a, 0xff8a3a, 0xe86a28], mapleTh: 0.55 },
   ruru: { snow: 0xd8ecf8, greens: [0x3a6a70, 0x2f6068, 0x447a80, 0x386c74] },
 };
+/** クリスマスの面(設計書 43章): 雪の もみの木だけ(広葉樹なし)。地面は全部 雪 */
+const XMAS_THEME: Theme = {
+  grass: 0xe6eef6, grass2: 0xd3e0ec, greens: [0x1f4a34, 0x24563a, 0x1b4030, 0x2a5c40], maples: [0x2a5c40], mapleTh: -99, snow: 0xf2f7fc,
+};
+/** クリスマスの夜の色(空の上・地平線・霧・月あかり・空からの光・遠くの山・雲) */
+const NIGHT = { top: 0x07123a, horizon: 0x2b4384, fog: 0x2a3f78, moon: 0xb4c8ff, hemi: 0x9cb4ec, hemiGround: 0x3a4664, far: [0x31457a, 0x27396a, 0x1e2f5a], cloud: 0x6a7cae };
+/** 電飾の色 */
+const XMAS_LIGHTS = [0xff4d4d, 0xffd23a, 0x4db8ff, 0x7dff8a, 0xff8ad8, 0xffffff];
 // 夕焼け(区間の dusk が 1 のときの色)
 const DUSK_TOP = 0x2f3a7a, DUSK_HORIZON = 0xffa35c, DUSK_FOG = 0xeaa27c, DUSK_SUN = 0xff9a50, DUSK_HEMI = 0xffb48c, DUSK_FAR = 0x7a5684, DUSK_CLOUD = 0xffb08a;
 
@@ -114,6 +122,18 @@ function lumpy(geo: THREE.BufferGeometry, amount: number, rnd: () => number): TH
   return geo;
 }
 
+/** 星の形(ツリーの てっぺん) */
+function starTex(): THREE.CanvasTexture {
+  return canvasTex(128, 128, g => {
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,240,170,0.9)'); grd.addColorStop(0.4, 'rgba(255,220,110,0.35)'); grd.addColorStop(1, 'rgba(255,220,110,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#ffe066'; g.beginPath();
+    for (let i = 0; i < 10; i++) { const r = i % 2 ? 17 : 42, a = -Math.PI / 2 + (i * Math.PI) / 5; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+    g.closePath(); g.fill();
+  });
+}
+
 type Item = { s: number; m: THREE.Matrix4; color?: THREE.Color };
 
 export class CartView {
@@ -181,9 +201,19 @@ export class CartView {
   private skyMat!: THREE.ShaderMaterial;
   private farMats: { mat: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   private cloudMat: THREE.SpriteMaterial | null = null;
+  /** クリスマスの面(夜の雪山・ソリ。設計書 43章) */
+  private xmas: boolean;
+  /** 光の強さの基準(クリスマスの夜は 暗め) */
+  private hemiBase = 0.85; private sunBase = 2.4; private envBase = 0.45;
+  /** 電飾(またたく) */
+  private lights: THREE.PointsMaterial | null = null;
+  /** 土けむりの色(雪の面は 雪けむり) */
+  private dust = 0xcbbfa6;
 
   constructor(host: HTMLElement, track: Track) {
     this.host = host; this.track = track;
+    this.xmas = track.look === 'xmas';
+    if (this.xmas) { this.hemiBase = 0.75; this.sunBase = 0.95; this.envBase = 0.3; this.dust = 0xf2f6fb; }
     this.hasDusk = track.segments.some(g => (g.dusk ?? 0) > 0);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -224,6 +254,7 @@ export class CartView {
     this.buildCart();
     this.buildEffects();
     this.scene.add(this.cart);
+    if (this.xmas) this.buildNight();
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -351,9 +382,9 @@ export class CartView {
         const patch = 0.5 + 0.5 * Math.sin(s * 0.07 + u * 0.19) * Math.sin(s * 0.023 - u * 0.11);
         grass.setHex(TH.grass).lerp(c1.setHex(TH.grass2), patch * 0.55); // 草〜落ち葉
         c1.copy(grass).lerp(rock, smooth01((0.86 - ny) / 0.2));
-        if (Math.abs(u) < 3.7) c1.lerp(dirt, Math.abs(u) < 2.4 ? 1 : 0.6);
+        if (Math.abs(u) < 3.7 && !this.xmas) c1.lerp(dirt, Math.abs(u) < 2.4 ? 1 : 0.6);
         // 雪: 平らな所ほど白く(急な岩かべには積もりにくい)。線路ぎわは、うっすら
-        const sn = this.track.snowAt(Math.max(0, s));
+        const sn = this.snowVis(s);
         if (sn > 0.01) c1.lerp(snowCol, sn * (Math.abs(u) < 2.4 ? 0.3 : Math.abs(u) < 3.7 ? 0.6 : 0.95 * smooth01((ny - 0.55) / 0.3)));
         const shade = 0.9 + 0.2 * Math.sin(s * 0.9 + u * 1.7) * Math.sin(u * 0.6);
         col[i * 3] = c1.r * shade; col[i * 3 + 1] = c1.g * shade; col[i * 3 + 2] = c1.b * shade;
@@ -414,7 +445,7 @@ export class CartView {
     const out: [number, number][] = [];
     let from: number | null = null;
     for (let s = -45; s <= this.track.total; s++) {
-      const bridge = this.track.terrain(Math.max(0, s)).depth > 1.2;
+      const bridge = this.track.terrain(Math.max(0, s)).depth > 1.2 && !(this.xmas && this.track.inSky(s));
       // 分かれ道の中は、まん中の線路を描かない(左右2本を buildForks で描く)
       const fk = this.track.forkAt(s), inFork = !!fk && s > fk.at + 1 && s < fk.at + fk.len - 1;
       const ok = !this.track.inGap(s) && !inFork && (kind === 'all' || (kind === 'bridge') === bridge);
@@ -425,8 +456,123 @@ export class CartView {
     return out.filter(([a, b]) => b - a > 0.5);
   }
 
+  /** s が条件に合う区間(切れ目は のぞく)。クリスマスの ソリの道で使う */
+  private spans(ok: (s: number) => boolean): [number, number][] {
+    const out: [number, number][] = [];
+    let from: number | null = null;
+    for (let s = -45; s <= this.track.total; s++) {
+      const on = !this.track.inGap(s) && ok(Math.max(0, s));
+      if (on && from === null) from = s;
+      if (!on && from !== null) { out.push([from, s - (this.track.inGap(s) ? 1 : 0)]); from = null; }
+    }
+    if (from !== null) out.push([from, this.track.total]);
+    return out.filter(([a, b]) => b - a > 0.5);
+  }
+
+  // ---- クリスマス: ソリの道(雪の道と 両わきの雪の土手。氷の区間は 青い氷、空のレーンは 金色に光る道) ----
+  private buildSledLane(): void {
+    const tr = this.track;
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = false) => {
+      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = shadow; m.frustumCulled = false;
+      this.scene.add(m); this.disposables.push(geo);
+      return m;
+    };
+    const snowTex = grainTex('#eef3fa', [['#ffffff', 1400, 3], ['#d7e2ef', 1000, 3], ['#c4d3e6', 300, 4]]);
+    const snowMat = new THREE.MeshStandardMaterial({ map: snowTex, roughness: 0.9 });
+    const bankMat = new THREE.MeshStandardMaterial({ map: snowTex, color: 0xf4f8fc, roughness: 1 });
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0x8fd0ff, emissive: 0x1d5a8a, emissiveIntensity: 0.55, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -2 });
+    const skyMat = new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffc24a, emissiveIntensity: 0.85, roughness: 0.5 });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xfff6d6, toneMapped: false });
+    this.disposables.push(snowTex, snowMat, bankMat, iceMat, skyMat, edgeMat);
+    const ground = this.spans(s => !tr.inSky(s)), sky = this.spans(s => tr.inSky(s)), ice = this.spans(s => tr.iceAt(s) > 0.5 && !tr.inSky(s));
+    // 雪の道と、両わきの土手
+    add(this.ribbon(ground, 1.55, 0, -0.04, 0.34, 0.4), snowMat);
+    for (const side of [-1, 1]) add(this.ribbon(ground, 0.34, side * 1.9, 0.24, 0.62, 0.3), bankMat, true);
+    if (ice.length) add(this.ribbon(ice, 1.42, 0, 0.0, 0, 0.3), iceMat);
+    // 空のレーン: 光る道と、白く光る ふち
+    if (sky.length) {
+      add(this.ribbon(sky, 1.5, 0, -0.04, 0.28, 0.4), skyMat);
+      for (const side of [-1, 1]) add(this.ribbon(sky, 0.07, side * 1.5, 0.1, 0.12, 0.5), edgeMat);
+      // ふちに並ぶ 星の光
+      const pos: number[] = [], col: number[] = [], f = this.f;
+      for (const [a, b] of sky) for (let s = a; s <= b; s += 2.2) {
+        this.frame(s, f);
+        for (const side of [-1, 1]) {
+          this.v1.copy(f.o).addScaledVector(f.r, side * 1.5).addScaledVector(f.u, 0.3);
+          pos.push(this.v1.x, this.v1.y, this.v1.z);
+          const c = this.c1.setHex(Math.floor(s / 2.2) % 3 === 0 ? 0xfff2a8 : 0xbfe4ff); col.push(c.r, c.g, c.b);
+        }
+      }
+      const geo = new THREE.BufferGeometry(), dot = softDot();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({ size: 0.7, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+      const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; this.scene.add(pts);
+      this.disposables.push(geo, dot, mat);
+    }
+    // 切れ目の手前: 赤と白の しま(ここで跳ぶ)
+    const spots: { s: number; red: boolean }[] = [];
+    for (const g of tr.gaps) {
+      if (g.from === tr.pursuit?.cliff) continue;
+      for (let s = g.from - 9; s < g.from - 0.2; s += 0.85) spots.push({ s, red: Math.floor(s / 0.85) % 2 === 0 });
+    }
+    if (spots.length) {
+      const geo = new THREE.BoxGeometry(3.0, 0.05, 0.42), mat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+      const mesh = new THREE.InstancedMesh(geo, mat, spots.length), c = new THREE.Color();
+      spots.forEach((sp, i) => {
+        const f = this.frame(sp.s, this.f);
+        this.m1.makeBasis(f.r, f.u, this.v1.copy(f.t).negate()).setPosition(this.v2.copy(f.o).addScaledVector(f.u, 0.02));
+        mesh.setMatrixAt(i, this.m1); mesh.setColorAt(i, c.setHex(sp.red ? 0xe0262e : 0xffffff));
+      });
+      mesh.receiveShadow = true; mesh.frustumCulled = false;
+      this.scene.add(mesh); this.disposables.push(geo, mat);
+    }
+  }
+
+  // ---- クリスマス: 夜空(星・月) ----
+  private buildNight(): void {
+    const u = this.skyMat.uniforms;
+    (u.top.value as THREE.Color).setHex(NIGHT.top); (u.horizon.value as THREE.Color).setHex(NIGHT.horizon);
+    // 月の向き(太陽と同じ向き)。空の明るい点は 月のにじみに使う
+    this.fogDay.setHex(NIGHT.fog);
+    (this.scene.fog as THREE.Fog).color.setHex(NIGHT.fog);
+    this.farMats.forEach((m, i) => { m.base.setHex(NIGHT.far[i] ?? NIGHT.far[2]); m.mat.color.copy(m.base); });
+    this.cloudMat?.color.setHex(NIGHT.cloud);
+    if (this.cloudMat) this.cloudMat.opacity = 0.35;
+    this.sun.color.setHex(NIGHT.moon);
+    this.hemi.color.setHex(NIGHT.hemi); this.hemi.groundColor.setHex(NIGHT.hemiGround);
+    // 星: 空の球に はりつける(カメラについてくる)
+    const rnd = mulberry(1225), pos: number[] = [], col: number[] = [];
+    for (let i = 0; i < 700; i++) {
+      const a = rnd() * Math.PI * 2, y = 0.08 + Math.pow(rnd(), 0.8) * 0.92, r = Math.sqrt(1 - y * y);
+      pos.push(Math.cos(a) * r * 850, y * 850, Math.sin(a) * r * 850);
+      const c = this.c1.setHex(rnd() < 0.15 ? 0xffe8b0 : 0xffffff).multiplyScalar(0.6 + rnd() * 0.4); col.push(c.r, c.g, c.b);
+    }
+    const geo = new THREE.BufferGeometry(), dot = softDot();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({ size: 4.5, map: dot, vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    const stars = new THREE.Points(geo, mat); stars.frustumCulled = false; stars.renderOrder = -9;
+    this.sky.add(stars);
+    // 月
+    const moonTex = canvasTex(128, 128, g => {
+      const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grd.addColorStop(0, 'rgba(255,250,225,1)'); grd.addColorStop(0.3, 'rgba(255,248,215,1)'); grd.addColorStop(0.36, 'rgba(220,230,255,0.35)'); grd.addColorStop(1, 'rgba(200,215,255,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    });
+    const mm = new THREE.SpriteMaterial({ map: moonTex, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    const moon = new THREE.Sprite(mm); moon.position.set(-0.45, 0.62, -0.64).normalize().multiplyScalar(800); moon.scale.setScalar(150); moon.renderOrder = -9;
+    this.sky.add(moon);
+    this.disposables.push(geo, dot, mat, moonTex, mm);
+    // ソリのランタンの明かり(夜は いつも ともす)
+    if (!this.cartLight) {
+      this.cartLight = new THREE.PointLight(0xffc477, 14, 22, 1.5);
+      this.cartLight.position.set(0, 2.2, -1.2);
+      this.cart.add(this.cartLight);
+    }
+  }
+
   // ---- 線路(道床・枕木・レール) ----
   private buildTrack(): void {
+    if (this.xmas) { this.buildSledLane(); return; }
     const gravel = grainTex('#8f897d', [['#b3ad9f', 1400, 3], ['#6d675d', 1400, 3], ['#a59a85', 500, 4]]);
     const bedMat = new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 });
     const bed = new THREE.Mesh(this.ribbon(this.ranges('ground'), 1.55, 0, -0.06, 0.34, 0.4), bedMat);
@@ -596,8 +742,8 @@ export class CartView {
       beam.castShadow = true; this.scene.add(beam); this.disposables.push(beam.geometry);
     }
     // 雲海: 尾根の下に広がる白い雲の海(霧の中では、霧にかくれる)
-    const seaMat = new THREE.MeshLambertMaterial({ color: 0xf6f8fb, emissive: 0x8d97a3 });
-    const puffMat = new THREE.SpriteMaterial({ map: softDot(), color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
+    const seaMat = new THREE.MeshLambertMaterial({ color: this.xmas ? 0x9eb0dc : 0xf6f8fb, emissive: this.xmas ? 0x34457a : 0x8d97a3 });
+    const puffMat = new THREE.SpriteMaterial({ map: softDot(), color: this.xmas ? 0xa8b8e2 : 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
     this.disposables.push(seaMat, puffMat, puffMat.map!);
     const rnd = mulberry(7788);
     for (const g of seas) {
@@ -727,8 +873,8 @@ export class CartView {
         place(new THREE.Vector3(f.o.x, f.o.y - 0.5, f.o.z), 3.1, 0.28, 0.34, basis);
       }
     }
-    // 切れ目のふち: おれて垂れた板
-    for (const gap of this.track.gaps) {
+    // 切れ目のふち: おれて垂れた板(空のレーンの切れ目は 光の道が とぎれるだけ)
+    for (const gap of this.track.gaps.filter(g => !(this.xmas && this.track.inSky(g.from)))) {
       for (const [s, dir] of [[gap.from, 1], [gap.to, -1]] as const) {
         const f = this.frame(s, this.f);
         for (let k = 0; k < 4; k++) {
@@ -790,6 +936,7 @@ export class CartView {
     const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
 
     const cedars: Item[] = [], maples: Item[] = [], cedarsFar: Item[] = [], maplesFar: Item[] = [], rocks: Item[] = [], stones: Item[] = [];
+    const lightPos: number[] = [], lightCol: number[] = [];
     const TH = this.theme, greens = TH.greens, autumn = TH.maples;
     const snowTint = new THREE.Color(TH.snow);
     const p = new THREE.Vector3(), e = new THREE.Euler(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -802,14 +949,16 @@ export class CartView {
     for (let s = -40; s < this.track.total; s += 2.6) {
       const T = this.track.terrain(Math.max(0, s)), curv = this.track.at(Math.max(0, s)).curv;
       // トンネルの中(山の中)には、木も石も置かない。雪の所は、白っぽい杉だけ
-      const tunnel = this.track.inTunnel(s - 3) || this.track.inTunnel(s + 3), sn = this.track.snowAt(Math.max(0, s));
+      const tunnel = this.track.inTunnel(s - 3) || this.track.inTunnel(s + 3), sn = this.snowVis(s);
+      // 空のレーン: 下は雲の海(木も石も置かない)
+      if (this.xmas && (this.track.inSky(s - 12) || this.track.inSky(s + 12))) continue;
       // 雲海の尾根: 見晴らしをよくするため、木はほとんど置かない
       const sea = this.track.segments.some(g => g.cloudSea && s > g.from - 25 && s < g.to + 25);
       for (const side of [-1, 1]) {
         const slope = side < 0 ? T.l : T.r, wall = slope > 1.3; // 切り通しの岩かべ
         if (tunnel) continue;
-        // 線路ぎわの石
-        if (rnd() < 0.5 && T.depth < 1) put(stones, s + rnd() * 2, side * (2.0 + rnd() * 1.6), 0.12 + rnd() * 0.22, 0x9a958a, 0.3, 0.7);
+        // 線路ぎわの石(雪の面は 雪の下)
+        if (rnd() < 0.5 && T.depth < 1 && !this.xmas) put(stones, s + rnd() * 2, side * (2.0 + rnd() * 1.6), 0.12 + rnd() * 0.22, 0x9a958a, 0.3, 0.7);
         if (wall && rnd() < 0.55) put(rocks, s + rnd() * 2, side * (3.4 + rnd() * 5), 0.7 + rnd() * 1.3, 0x8d877b, 0.35, 0.8);
         const tries = T.depth > 3 ? 1 : 3;
         for (let k = 0; k < tries; k++) {
@@ -823,7 +972,16 @@ export class CartView {
           if (rnd() > nearDensity) continue;
           const kind = Math.sin(s * 0.021 + side * 2) + (rnd() - 0.5) * 1.6;
           const near = Math.abs(u) < 24;
-          if (sn > 0.4) put(near ? cedars : cedarsFar, s + rnd() * 2, u, 0.7 + rnd() * 0.7, new THREE.Color(greens[Math.floor(rnd() * greens.length)]).lerp(snowTint, 0.35 + sn * 0.3).getHex());
+          if (sn > 0.4) {
+            const sc0 = 0.7 + rnd() * 0.7;
+            put(near ? cedars : cedarsFar, s + rnd() * 2, u, sc0, new THREE.Color(greens[Math.floor(rnd() * greens.length)]).lerp(snowTint, this.xmas ? 0.3 : 0.35 + sn * 0.3).getHex());
+            // クリスマス: 線路の近くの木に、色とりどりの電飾
+            if (this.xmas && Math.abs(u) < 22) for (let k = 0; k < 7; k++) {
+              const h = (1.4 + rnd() * 7.2) * sc0, r = 2.1 * (1 - h / (9.6 * sc0)) * sc0 + 0.15, a = rnd() * Math.PI * 2;
+              lightPos.push(p.x + Math.cos(a) * r, p.y + h, p.z + Math.sin(a) * r);
+              const lc = this.c1.setHex(XMAS_LIGHTS[Math.floor(rnd() * XMAS_LIGHTS.length)]); lightCol.push(lc.r, lc.g, lc.b);
+            }
+          }
           else if (kind > TH.mapleTh) put(near ? cedars : cedarsFar, s + rnd() * 2, u, 0.85 + rnd() * 0.75, greens[Math.floor(rnd() * greens.length)]);
           else put(near ? maples : maplesFar, s + rnd() * 2, u, 0.9 + rnd() * 0.8, autumn[Math.floor(rnd() * autumn.length)]);
         }
@@ -836,6 +994,38 @@ export class CartView {
     this.scatter(mapleFar, leafMat, maplesFar, false);
     this.scatter(rock, rockMat, rocks);
     this.scatter(stone, rockMat, stones, false);
+    if (lightPos.length) {
+      // 電飾: 光る点(加算で にじむ。霧の向こうは かすむ)
+      const geo = new THREE.BufferGeometry(), dot = softDot();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(lightPos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(lightCol, 3));
+      this.lights = new THREE.PointsMaterial({ size: 0.5, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+      const pts = new THREE.Points(geo, this.lights); pts.frustumCulled = false;
+      this.scene.add(pts); this.disposables.push(geo, dot, this.lights);
+    }
+    if (this.xmas) {
+      // ゴールの先(広場)と スタートに、星のついた 大きなツリー
+      const bigMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x3f7a55, roughness: 0.95, flatShading: true });
+      this.disposables.push(bigMat);
+      const big = (s: number, u: number, k: number) => {
+        this.ground(s, u, p);
+        const m = new THREE.Mesh(cedar, bigMat); m.position.copy(p); m.scale.setScalar(k); m.castShadow = true;
+        this.scene.add(m);
+        const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xffe066, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+        star.position.copy(p).add(this.v1.set(0, 9.6 * k, 0)); star.scale.setScalar(2.2 * k);
+        this.scene.add(star); this.disposables.push(star.material, (star.material as THREE.SpriteMaterial).map!);
+        const pos: number[] = [], col: number[] = [], r2 = mulberry(Math.round(s));
+        for (let i = 0; i < 90; i++) {
+          const h = (1.2 + r2() * 8) * k, r = 2.2 * (1 - h / (9.6 * k)) * k + 0.1, a = r2() * Math.PI * 2;
+          pos.push(p.x + Math.cos(a) * r, p.y + h, p.z + Math.sin(a) * r);
+          const c = this.c1.setHex(XMAS_LIGHTS[i % XMAS_LIGHTS.length]); col.push(c.r, c.g, c.b);
+        }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        const mat = this.lights ?? new THREE.PointsMaterial({ size: 0.5, map: softDot(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+        const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; this.scene.add(pts); this.disposables.push(geo);
+      };
+      big(this.track.length + 22, -9, 2.6);
+      big(18, 8, 1.6);
+    }
   }
 
   // ---- 障害物 ----
@@ -846,12 +1036,12 @@ export class CartView {
     const bark = grainTex('#5a4232', [['#6e5340', 500, 6], ['#3f2d21', 500, 6]], { color: '#34251b', every: 14 });
     const barkMat = new THREE.MeshStandardMaterial({ map: bark, roughness: 1 });
     const cutMat = new THREE.MeshStandardMaterial({ color: 0xd9b888, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0xd9632b, roughness: 0.95, flatShading: true });
+    const leafMat = new THREE.MeshStandardMaterial({ color: this.xmas ? 0xdbe7f0 : 0xd9632b, roughness: 0.95, flatShading: true });
     const logGeo = new THREE.CylinderGeometry(0.34, 0.4, 3.6, 10), limbGeo = new THREE.CylinderGeometry(0.2, 0.34, 4.4, 8);
     const trunkGeo = new THREE.CylinderGeometry(0.42, 0.6, 5, 9), leafGeo = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.3, rnd);
     this.disposables.push(rockGeo, rockMat, bark, barkMat, cutMat, leafMat, logGeo, limbGeo, trunkGeo, leafGeo);
     const rampTex = canvasTex(128, 256, c => {
-      for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#d8342c' : '#ffd23a'; c.fillRect(0, i * 32, 128, 32); }
+      for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#d8342c' : this.xmas ? '#ffffff' : '#ffd23a'; c.fillRect(0, i * 32, 128, 32); }
       c.fillStyle = 'rgba(80,50,20,0.25)'; for (let x = 0; x < 128; x += 16) c.fillRect(x, 0, 2, 256);
     });
     const rampMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.8 }), rampGeo = new THREE.BoxGeometry(2.5, 0.16, 3.6);
@@ -868,11 +1058,44 @@ export class CartView {
     const senbeiGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.1, 28), glowTex = softDot();
     const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffcf7a, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending });
     this.disposables.push(senbeiTex, senbeiMat, senbeiEdge, senbeiGeo, glowTex, glowMat);
+    // クリスマス: 雪だるま(岩のかわり)・プレゼントの山(空の上の 岩・倒木のかわり)・雪の丸太
+    const X = this.xmas;
+    const snowM = new THREE.MeshStandardMaterial({ color: 0xf6f9fc, roughness: 0.9 }), coal = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.6 });
+    const carrot = new THREE.MeshStandardMaterial({ color: 0xf07a1e, roughness: 0.7 }), scarf = new THREE.MeshStandardMaterial({ color: 0xd8262e, roughness: 0.8 });
+    const ball = new THREE.SphereGeometry(1, 16, 12), cone = new THREE.ConeGeometry(0.07, 0.36, 8).rotateX(-Math.PI / 2), cyl = new THREE.CylinderGeometry(1, 1, 1, 14), cube = new THREE.BoxGeometry(1, 1, 1);
+    const giftMats = [0xd8262e, 0x2f8f4e, 0x3a6fd8, 0xf2c14e].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
+    const ribbonM = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0x8a6a10, emissiveIntensity: 0.3, roughness: 0.4, metalness: 0.4 });
+    this.disposables.push(snowM, coal, carrot, scarf, ball, cone, cyl, cube, ribbonM, ...giftMats);
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy = sx, sz = sx) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; return m;
+    };
+    const gift = (g: THREE.Group, x: number, y: number, z: number, w: number, h: number, k: number) => {
+      const b = mesh(cube, giftMats[k % giftMats.length], x, y + h / 2, z, w, h, w); b.rotation.y = k * 0.4;
+      const r1 = mesh(cube, ribbonM, x, y + h / 2, z, w * 1.02, h * 1.02, w * 0.18); r1.rotation.y = k * 0.4;
+      const r2 = mesh(cube, ribbonM, x, y + h / 2, z, w * 0.18, h * 1.02, w * 1.02); r2.rotation.y = k * 0.4;
+      g.add(b, r1, r2);
+    };
+    const snowman = (g: THREE.Group) => {
+      g.add(mesh(ball, snowM, 0, 0.55, 0, 0.6), mesh(ball, snowM, 0, 1.3, 0, 0.42));
+      g.add(mesh(cone, carrot, 0, 1.32, 0.5, 1)); // 鼻はこちら(ソリの方)を向く
+      for (const x of [-0.14, 0.14]) g.add(mesh(ball, coal, x, 1.45, 0.36, 0.05));
+      for (const y of [0.45, 0.7, 0.95]) g.add(mesh(ball, coal, 0, y, 0.58 - Math.abs(y - 0.7) * 0.1, 0.06));
+      g.add(mesh(cyl, scarf, 0, 1.02, 0, 0.44, 0.1, 0.44), mesh(cyl, coal, 0, 1.72, 0, 0.28, 0.06, 0.28), mesh(cyl, coal, 0, 1.88, 0, 0.2, 0.3, 0.2));
+    };
     for (const o of this.track.obstacles) {
       const f = this.frame(o.s, this.f), g = new THREE.Group();
       g.position.copy(f.o);
       g.setRotationFromMatrix(this.m1.makeBasis(f.r, f.u, this.v1.copy(f.t).negate()));
-      if (o.kind === 'rock') {
+      const inSky = X && this.track.inSky(o.s);
+      if (X && o.kind === 'rock' && inSky) {
+        // 空の上: プレゼントの山
+        gift(g, -0.35, 0, 0, 0.8, 0.7, 0); gift(g, 0.45, 0, 0.15, 0.6, 0.5, 1); gift(g, -0.2, 0.7, 0, 0.5, 0.4, 2);
+      } else if (X && o.kind === 'log' && inSky) {
+        // 空の上: 横に並んだ 低いプレゼント
+        for (let i = 0; i < 4; i++) gift(g, -1.05 + i * 0.7, 0, (i % 2) * 0.12, 0.55, 0.5, i + 1);
+      } else if (X && o.kind === 'rock') {
+        snowman(g);
+      } else if (o.kind === 'rock') {
         // 線路の上に落ちた岩
         for (const [x, y, z, sx, sy] of [[-0.25, 0.5, 0, 0.85, 0.75], [0.55, 0.32, 0.3, 0.5, 0.45], [-0.75, 0.22, -0.35, 0.32, 0.3]]) {
           const m = new THREE.Mesh(rockGeo, rockMat);
@@ -907,6 +1130,7 @@ export class CartView {
         const stub = new THREE.Mesh(limbGeo, barkMat);
         stub.scale.set(0.5, 0.25, 0.5); stub.position.set(0.7, 0.9, 0); stub.rotation.z = -0.5; stub.castShadow = true;
         g.add(stub);
+        if (X) { const cap = mesh(cyl, snowM, 0, 0.84, 0, 0.3, 3.5, 0.3); cap.rotation.set(0, 0.12, Math.PI / 2); cap.scale.set(0.26, 3.4, 0.36); g.add(cap); }
       } else {
         // 横から張り出した太い枝(頭の高さ)。反対へ体を傾けてよける
         const side = o.side ?? 1;
@@ -1117,7 +1341,7 @@ export class CartView {
       }
     }
     };
-    body(this.wheels);
+    if (this.xmas) this.buildSled(woodMat); else body(this.wheels);
     // 鹿につなぐ、2本の棒(ながえ)と、胸の横木(追いかけっこでは、鹿が引かないので 出さない)
     const pulls = !this.track.pursuit;
     for (const side of [-1, 1]) part(woodMat, 0.08, 0.08, 3.1, side * 0.56, Y + 0.78, -2.45, -0.03).visible = pulls;
@@ -1142,6 +1366,7 @@ export class CartView {
     const lv = new THREE.Mesh(box, iron); lv.scale.set(0.05, 0.9, 0.05); lv.position.y = 0.45;
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd8342c, roughness: 0.5 })); knob.position.y = 0.92;
     lever.add(lv, knob); this.cart.add(lever); this.lever = lever;
+    lever.visible = !this.xmas; // ソリには ブレーキのレバーが無い(見た目)
     const lantern = new THREE.Group(); lantern.position.set(0.74, Y + 1.72, 0.9);
     const hook = new THREE.Mesh(box, iron); hook.scale.set(0.04, 0.6, 0.04); hook.position.set(0, -0.28, 0); this.cart.add(hook); hook.position.add(lantern.position);
     const glass = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb84a, emissiveIntensity: 1.2, roughness: 0.4 })); glass.scale.set(0.16, 0.22, 0.16); glass.position.y = -0.16;
@@ -1173,6 +1398,38 @@ export class CartView {
     this.disposables.push(dot, shMat);
   }
 
+  /** クリスマス: 赤いソリ(金のふち・そり板)。トロッコの車体のかわり */
+  private buildSled(wood: THREE.Material): void {
+    const red = new THREE.MeshStandardMaterial({ color: 0xc81e2a, roughness: 0.42, metalness: 0.1 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.3, metalness: 0.85 });
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    this.disposables.push(red, gold, box);
+    const Y = RAIL_TOP;
+    const part = (mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, rx = 0) => {
+      const m = new THREE.Mesh(box, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true;
+      this.cart.add(m); return m;
+    };
+    // そり板(前が 上へ反る)と、支え
+    for (const side of [-1, 1]) {
+      part(gold, 0.07, 0.06, 2.1, side * 0.56, Y + 0.05, 0.1);
+      part(gold, 0.07, 0.06, 0.5, side * 0.56, Y + 0.22, -1.1, 0.75);
+      part(gold, 0.07, 0.06, 0.3, side * 0.56, Y + 0.46, -1.3, 1.6);
+      for (const z of [-0.6, 0.15, 0.85]) part(gold, 0.05, 0.3, 0.05, side * 0.52, Y + 0.2, z);
+    }
+    // 車体: 赤い箱。前は高く 丸く、後ろに背もたれ。ふちは金
+    part(red, 1.2, 0.34, 1.8, 0, Y + 0.5, 0.05);
+    part(wood, 1.08, 0.04, 1.6, 0, Y + 0.68, 0.1);
+    part(red, 1.2, 0.6, 0.14, 0, Y + 0.82, -0.86, -0.45);
+    part(red, 1.2, 0.36, 0.3, 0, Y + 1.12, -1.02, -1.1);
+    part(red, 1.2, 0.72, 0.14, 0, Y + 0.95, 0.92, 0.18);
+    for (const side of [-1, 1]) {
+      part(red, 0.1, 0.5, 1.8, side * 0.6, Y + 0.8, 0.05);
+      part(gold, 0.13, 0.06, 1.86, side * 0.62, Y + 1.06, 0.05);
+    }
+    part(gold, 1.26, 0.06, 0.16, 0, Y + 1.32, 0.98, 0.18);
+    part(gold, 1.26, 0.06, 0.16, 0, Y + 1.28, -1.1, -1.1);
+  }
+
   // ---- 風のすじ・落ち葉・火花・土けむり ----
   private buildEffects(): void {
     const rnd = mulberry(99);
@@ -1185,7 +1442,7 @@ export class CartView {
     const n = 150, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       this.leafData.push({ s: rnd() * 110, u: (rnd() - 0.5) * 26, h: 0.3 + rnd() * 7, ph: rnd() * 6.28 });
-      c.setHex([0xe8822b, 0xd4472a, 0xf0bd35, 0xc98a2e][i % 4]);
+      c.setHex(this.xmas ? 0xf7faff : [0xe8822b, 0xd4472a, 0xf0bd35, 0xc98a2e][i % 4]);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     const lGeo = new THREE.BufferGeometry();
@@ -1196,7 +1453,7 @@ export class CartView {
     // 火花(ブレーキ・車輪が浮いたとき)
     const kn = 48, kGeo = new THREE.BufferGeometry();
     kGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(kn * 3).fill(-9999), 3));
-    const kMat = new THREE.PointsMaterial({ size: 0.13, color: 0xffc04a, map: dot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const kMat = new THREE.PointsMaterial({ size: this.xmas ? 0.2 : 0.13, color: this.xmas ? 0xeaf4ff : 0xffc04a, map: dot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     this.sparks = new THREE.Points(kGeo, kMat); this.sparks.frustumCulled = false;
     for (let i = 0; i < kn; i++) this.sparkData.push({ life: 0, v: new THREE.Vector3() });
     this.scene.add(this.sparks);
@@ -1209,7 +1466,7 @@ export class CartView {
     }
     this.disposables.push(sGeo, sMat, lGeo, lMat, dot, kGeo, kMat);
   }
-  private puff(at: THREE.Vector3, n: number, spread: number, color = 0xcbbfa6): void {
+  private puff(at: THREE.Vector3, n: number, spread: number, color = this.dust): void {
     for (const p of this.puffs) {
       if (n <= 0) break;
       if (p.life > 0) continue;
@@ -1263,7 +1520,7 @@ export class CartView {
     }
     // 近いときは、トロッコのまわりに けむり(雪けむり)
     if (run.phase === 'running' && this.chaseNear > 0.3 && Math.random() < this.chaseNear * 0.35) {
-      this.puff(this.v3().copy(f.o).addScaledVector(f.t, -3).addScaledVector(f.r, (Math.random() - 0.5) * 6), 1, 2, ch.kind === 'avalanche' ? 0xf4f8ff : 0xcbbfa6);
+      this.puff(this.v3().copy(f.o).addScaledVector(f.t, -3).addScaledVector(f.r, (Math.random() - 0.5) * 6), 1, 2, ch.kind === 'avalanche' ? 0xf4f8ff : this.dust);
     }
   }
 
@@ -1340,7 +1597,9 @@ export class CartView {
   }
 
   /** この面の 風景の色 */
-  private get theme(): Theme { return { ...DEFAULT_THEME, ...(THEMES[this.track.pursuit?.friend ?? ''] ?? {}) }; }
+  private get theme(): Theme { return this.track.look === 'xmas' ? XMAS_THEME : { ...DEFAULT_THEME, ...(THEMES[this.track.pursuit?.friend ?? ''] ?? {}) }; }
+  /** 見た目の雪の具合(クリスマスの面は どこも雪) */
+  private snowVis(s: number): number { return this.xmas ? 1 : this.track.snowAt(Math.max(0, s)); }
 
   private resize(): void {
     const w = this.host.clientWidth || 360, h = this.host.clientHeight || 640;
@@ -1491,7 +1750,7 @@ export class CartView {
     this.leafData.forEach((l, i) => {
       if (l.s < run.s - 10 || l.s > run.s + 130) {
         l.s = run.s + 30 + Math.random() * 95; l.u = (Math.random() - 0.5) * 26; l.h = 1 + Math.random() * 7;
-        const snow = this.track.snowAt(l.s) > 0.4;
+        const snow = this.snowVis(l.s) > 0.4;
         if (snow) lc.setXYZ(i, 0.97, 0.98, 1);
         else { this.c1.setHex([0xe8822b, 0xd4472a, 0xf0bd35, 0xc98a2e][i % 4]); lc.setXYZ(i, this.c1.r, this.c1.g, this.c1.b); }
         recolor = true;
@@ -1521,9 +1780,9 @@ export class CartView {
       this.sun.color.setHex(0xfff1d8).lerp(this.c1.setHex(DUSK_SUN), dk);
       this.hemi.color.setHex(0xd6e9ff).lerp(this.c1.setHex(DUSK_HEMI), dk);
     }
-    this.hemi.intensity = 0.85 * (1 - 0.82 * dark) * (1 - 0.15 * dk);
-    this.sun.intensity = 2.4 * (1 - 0.95 * dark) * (1 - 0.25 * dk);
-    this.scene.environmentIntensity = 0.45 * (1 - 0.65 * dark);
+    this.hemi.intensity = this.hemiBase * (1 - 0.82 * dark) * (1 - 0.15 * dk);
+    this.sun.intensity = this.sunBase * (1 - 0.95 * dark) * (1 - 0.25 * dk);
+    this.scene.environmentIntensity = this.envBase * (1 - 0.65 * dark);
     // 霧: 濃いほど近くしか見えない。空と遠くの山は「もや」で白くかすむ
     const fk = this.track.fogAt(run.s + 6);
     const fog = this.scene.fog as THREE.Fog;
@@ -1536,7 +1795,9 @@ export class CartView {
       this.mist.visible = m.opacity > 0.01;
       this.mist.position.copy(this.camPos);
     }
-    if (this.cartLight) this.cartLight.intensity = 30 * dark;
+    if (this.cartLight) this.cartLight.intensity = this.xmas ? 14 + 16 * dark : 30 * dark;
+    // 電飾: ゆっくり またたく
+    if (this.lights) this.lights.size = 0.5 + Math.sin(this.time * 2.3) * 0.1;
 
     // ---- カメラ: トロッコの後ろ上から。速いほど広く、カーブで少し傾く ----
     this.shake = Math.max(0, this.shake - dt * 1.8);
