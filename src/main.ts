@@ -6,7 +6,7 @@ import { Progress } from './progress.ts';
 import { Wallet, clearRewards } from './wallet.ts';
 import { Closet, costumeOf, type Who } from './closet.ts';
 import { friendOf, type FriendId } from './friends.ts';
-import { XMAS_STAGE, xmasOpen } from './cart/xmas.ts';
+import { XMAS_STAGE, xmasOpen } from './sled/levels.ts';
 import { titleHTML, homeHTML, worldsHTML, worldHTML, shopHTML, friendsHTML, settingsHTML, tiredHTML, statusBar, type Tab } from './home.ts';
 import { loadSeasonPick, saveSeasonPick, type SeasonPick } from './season.ts';
 import { AccountController } from './account/controller.ts';

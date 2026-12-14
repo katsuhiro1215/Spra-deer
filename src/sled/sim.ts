@@ -4,7 +4,7 @@
 /** レーンの間隔(m)。レーン番号は 0=左・1=まん中・2=右 */
 export const LANE_W = 2.6;
 /** 家の、道のまん中からの距離(m) */
-export const HOUSE_X = 9;
+export const HOUSE_X = 7.6;
 
 export type ObstacleKind = 'snowman' | 'pile' | 'log' | 'crack';
 /** 障害物の1列。lanes = ふさいでいるレーン(丸太・氷の割れ目は 3レーン全部 = ジャンプでこえる) */
@@ -190,8 +190,8 @@ export class SledRun {
   private held = { left: false, right: false, jump: false, throw: false };
   private nextRow = 0; private nextCoin = 0;
   private jumpBuf = 0;
-  /** 投げられる家が、いま 入る範囲に あるか(画面の合図用) */
-  throwReady = false;
+  /** 投げられる家が、いま 入る範囲に あるか(画面の合図用)と、いま 狙える家の番号(なければ -1) */
+  throwReady = false; aimId = -1;
 
   constructor(course: Course) {
     this.course = course;
@@ -288,6 +288,7 @@ export class SledRun {
     // ---- 家へ投げる ----
     const target_ = this.targetHouse();
     this.throwReady = !!target_ && target_.inWin;
+    this.aimId = target_ ? target_.house.id : -1;
     if (pt && target_) this.doThrow(target_.house, target_.d);
     // ---- 終わり ----
     if (l.end === 'goal' && this.s >= l.length) { this.phase = 'cleared'; this.events.push({ kind: 'clear' }); }

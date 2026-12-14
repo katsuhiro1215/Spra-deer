@@ -1,8 +1,8 @@
 // WORLD 8「鹿と暴走トロッコ」: 線路のデータと、形の計算(描画なし。テストからも使う)
 // 単位はメートル。s は線路にそった距離。向き(heading)は 0 が奥(-z)、増えると右へ曲がる。
 
-/** tunnel=トンネル(中は暗い)、gorge=とても深い谷(高い鉄橋)、sky=空にかかる光の道(下に地面が無い。クリスマスの面) */
-export type Terrain = 'forest' | 'hillL' | 'hillR' | 'cut' | 'ridge' | 'canyon' | 'tunnel' | 'gorge' | 'sky';
+/** tunnel=トンネル(中は暗い)、gorge=とても深い谷(高い鉄橋) */
+export type Terrain = 'forest' | 'hillL' | 'hillR' | 'cut' | 'ridge' | 'canyon' | 'tunnel' | 'gorge';
 /**
  * 線路の1区間。slope=坂(度。マイナスが下り)、turn=この区間で曲がる角度(度。プラスが右)。
  * wind=横風(m/s²。プラスは右へ押す。強弱がある)、snow=雪の積もった所、
@@ -13,8 +13,6 @@ export type Segment = {
   wind?: number; snow?: boolean; fog?: number; cloudSea?: boolean;
   /** 夕焼けの具合 0〜1(空・霧・光が夕方の色になる) */
   dusk?: number;
-  /** 氷の区間(クリスマスの面。ブレーキが ほとんど きかず、すべって速い。sim.ts の BAL.iceBrake・iceRoll) */
-  ice?: boolean;
 };
 /**
  * 線路の切れ目(from〜to に線路が無い)。
@@ -77,8 +75,6 @@ export type TrackDef = {
   pursuit?: Pursuit;
   /** 十二星座のモンスター(s の順。追いかけっこの面) */
   foes?: Omit<Foe, 'id'>[];
-  /** 見た目。'xmas'=クリスマスの夜の雪山とソリ(設計書 43章。走りのルールは同じ) */
-  look?: 'xmas';
 };
 
 const DEG = Math.PI / 180;
@@ -97,7 +93,6 @@ const TERRAIN: Record<Terrain, { l: number; r: number; cap: number; depth: numbe
   canyon: { l: 0.12, r: 0.1, cap: 26, depth: 22 },
   tunnel: { l: 2.2, r: 2.2, cap: 30, depth: 0 },
   gorge: { l: 0.08, r: 0.08, cap: 30, depth: 62 },
-  sky: { l: 0, r: 0, cap: 0, depth: 150 },
 };
 /** 分かれ道で、2本の線路が いちばん離れたときの、まん中からの距離(m) */
 export const FORK_W = 3.4;
@@ -138,13 +133,11 @@ export class Track {
   chases: Chase[];
   pursuit?: Pursuit;
   foes: Foe[];
-  look?: 'xmas';
   segments: (Segment & { from: number; to: number })[] = [];
   private px: Float64Array; private py: Float64Array; private pz: Float64Array;
   private hd: Float64Array; private pt: Float64Array; private cv: Float64Array;
   private tl: Float64Array; private tr: Float64Array; private tc: Float64Array; private td: Float64Array;
   private wd: Float64Array; private sn: Float64Array; private tn: Float64Array; private fg: Float64Array; private dk: Float64Array;
-  private ic: Float64Array; private sk: Float64Array;
 
   constructor(def: TrackDef) {
     let at = 0;
@@ -155,7 +148,6 @@ export class Track {
     const pitch = new Float64Array(n), curv = new Float64Array(n);
     const tl = new Float64Array(n), tr = new Float64Array(n), tc = new Float64Array(n), td = new Float64Array(n);
     const wd = new Float64Array(n), sn = new Float64Array(n), tn = new Float64Array(n), fg = new Float64Array(n), dk = new Float64Array(n);
-    const ic = new Float64Array(n), sk = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       const g = this.segments.find(x => i < x.to);
       // ゴールのあとは、平らな森の中をまっすぐ
@@ -165,14 +157,12 @@ export class Track {
       tl[i] = t.l; tr[i] = t.r; tc[i] = t.cap; td[i] = t.depth;
       wd[i] = g?.wind ?? 0; sn[i] = g?.snow ? 1 : 0; tn[i] = g?.terrain === 'tunnel' ? 1 : 0; fg[i] = g?.fog ?? 0;
       dk[i] = g?.dusk ?? this.segments[this.segments.length - 1].dusk ?? 0;
-      ic[i] = g?.ice ? 1 : 0; sk[i] = g?.terrain === 'sky' ? 1 : 0;
     }
     this.pt = smooth(pitch, 9); this.cv = smooth(curv, 7);
     this.tl = smooth(tl, 16); this.tr = smooth(tr, 16); this.tc = smooth(tc, 16);
     // 深い谷は、ふちを少し広めになじませる(橋の手前で、がけが急に落ちないように)
     this.td = smooth(td, 9);
     this.wd = smooth(wd, 12); this.sn = smooth(sn, 30); this.tn = tn; this.fg = smooth(fg, 25); this.dk = smooth(dk, 60);
-    this.ic = smooth(ic, 4); this.sk = sk;
     // ずれた・沈んだ切れ目: 切れ目の中(線路の無い所)で、横と下へ少しずつ動かす
     const lat = new Float64Array(n), sink = new Float64Array(n);
     for (const g of def.gaps) {
@@ -195,7 +185,6 @@ export class Track {
     this.lanternGates = def.lanternGates ?? [];
     this.chases = (def.chases ?? []).map(c => ({ ...c })).sort((a, b) => a.from - b.from);
     this.foes = (def.foes ?? []).map((f, id) => ({ ...f, id })).sort((a, b) => a.s - b.s);
-    this.look = def.look;
     this.pursuit = def.pursuit ? { ...def.pursuit, forks: def.pursuit.forks.map(f => ({ ...f })).sort((a, b) => a.at - b.at) } : undefined;
   }
   /** s が分かれ道の中なら、その分かれ道 */
@@ -224,10 +213,6 @@ export class Track {
   fogAt(s: number): number { return this.lerp(this.fg, s); }
   /** 夕焼けの具合 0〜1 */
   duskAt(s: number): number { return this.lerp(this.dk, s); }
-  /** 氷の具合 0〜1(クリスマスの面) */
-  iceAt(s: number): number { return this.lerp(this.ic, s); }
-  /** 空のレーンの上か(クリスマスの面) */
-  inSky(s: number): boolean { const c = Math.floor(Math.max(0, Math.min(this.total, s))); return this.sk[c] > 0.5; }
   /** 霧の中の急カーブ(灯籠と鈴で知らせる)。[区間の始まり, 終わり, 曲がる向き(+1 右)] */
   fogCurves(): [number, number, number][] {
     return this.segments.filter(g => Math.abs(g.turn ?? 0) >= 40 && this.fogAt((g.from + g.to) / 2) > 0.3).map(g => [g.from, g.to, Math.sign(g.turn!)]);

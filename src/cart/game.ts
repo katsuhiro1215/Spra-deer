@@ -3,7 +3,6 @@ import { Progress } from '../progress.ts';
 import { Wallet, clearRewards, waitText, STAMINA_MAX, STAMINA_FAIL } from '../wallet.ts';
 import { CART_BGM, RunnerAudio } from '../runner/audio.ts';
 import { CART_LEVELS, trackOf, type CartLevel } from './levels.ts';
-import { XMAS_LEVELS, XMAS_STAGE, xmasLabel } from './xmas.ts';
 import { COLLAPSE_AT, SIGNS } from './track.ts';
 import { BAL, CartRun, pursuitStars, rampReach, type CartEvent, type Input } from './sim.ts';
 import { friendOf, standOf, type FriendId } from '../friends.ts';
@@ -25,12 +24,6 @@ const FAIL_TEXT: Record<string, [string, string]> = {
   beaten: ['モンスターに やられた…', '線路の上の モンスターは ジャンプ。わきから 張り出していたら、反対へ かたむけて よけよう'],
 };
 const CHASER_NAME = { boulder: '大岩', avalanche: 'なだれ' } as const;
-/** クリスマスの面(ソリ): 案内の文を ソリの言葉に(線路→道・黄色い枕木→赤白の しま・岩→雪だるま・倒木→雪の丸太) */
-const SLED_WORDS: [RegExp, string][] = [
-  [/線路の切れ目・岩/g, '道の切れ目・じゃまもの'], [/黄色い枕木/g, '赤白の しま'], [/黄色で/g, 'しまで'], [/線路/g, '道'], [/トロッコ/g, 'ソリ'], [/車輪が 浮いている/g, 'ソリが 浮いている'],
-  [/岩と 倒木/g, '雪だるまと 丸太'], [/岩が！/g, 'じゃまものが！'], [/倒木だ！/g, 'じゃまものだ！'], [/脱線した/g, 'ひっくり返った'],
-];
-export const sledText = (m: string): string => SLED_WORDS.reduce((t, [a, b]) => t.replace(a, b), m);
 
 export function startCart(root: HTMLElement, level: CartLevel): () => void {
   const q = <T extends HTMLElement>(k: string) => root.querySelector<T>(`[data-ks="${k}"]`)!;
@@ -43,20 +36,8 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
   const silverTotal = track.coins.filter(c => c.kind === undefined).length;
   const view = new CartView(q('stage'), track);
   // 次の面(追いかけっこの面は、ボーナスなので 次は無い)
-  // クリスマスの面は、クリスマスの面の中で 次へ(設計書 43章)
-  const xmas = track.look === 'xmas', list = xmas ? XMAS_LEVELS : CART_LEVELS;
-  const T = (m: string) => (xmas ? sledText(m) : m);
-  const idx = list.findIndex(l => l.id === level.id);
-  const nextLevel = idx >= 0 ? list[idx + 1] as CartLevel | undefined : undefined;
-  const label = (id: string) => (xmas ? xmasLabel(id) : id);
-  // 面えらびへ もどるリンク(クリスマスは そのページ)
-  if (xmas) {
-    root.querySelectorAll<HTMLAnchorElement>('a.ks-link').forEach(a => { a.href = `/#world-${XMAS_STAGE}`; });
-    // はじめのカード: 見出しの札と 操作の説明も ソリの言葉に
-    q('s-badge').textContent = '🎄 クリスマス限定 鹿ソリ 大滑走';
-    root.querySelectorAll('.ks-how li').forEach(li => { li.innerHTML = sledText(li.innerHTML); });
-    document.title = '鹿ソリ 大滑走｜Spraと鹿。';
-  }
+  const idx = CART_LEVELS.findIndex(l => l.id === level.id);
+  const nextLevel = idx >= 0 ? CART_LEVELS[idx + 1] as CartLevel | undefined : undefined;
   // 追いかけっこ(仲間の鹿の面): 鹿は 前のトロッコに乗っている。ダッシュは Spra が こぐ
   const pu = track.pursuit, friendName = pu ? friendOf(pu.friend)?.name ?? '鹿' : '';
   const obstacleById = new Map(track.obstacles.map(o => [o.id, o]));
@@ -73,7 +54,7 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
   let saved: Snapshot | null = null;
   let charged = false, continued = false, recorded = false;
 
-  q('lv-id').textContent = `面 ${label(level.id)}`;
+  q('lv-id').textContent = `面 ${level.id}`;
   q('lv-title').textContent = level.title;
   q('lv-goal').textContent = level.goalName;
   q('s-title').textContent = level.title;
@@ -156,19 +137,6 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
     }
   };
   let nextBell = 0;
-  /** そり鈴(シャン シャン): 高い金属の音を、少しずらして 2つ */
-  const jingle = (vol: number) => {
-    if (!ac) return;
-    for (const [delay, f] of [[0, 2637], [0.07, 3136]] as const) {
-      const t0 = ac.currentTime + delay;
-      for (const [k, v] of [[1, 1], [1.5, 0.45], [2.76, 0.25]] as const) {
-        const o = ac.createOscillator(), g = ac.createGain();
-        o.type = 'triangle'; o.frequency.value = f * k * (0.99 + Math.random() * 0.02);
-        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol * v, t0 + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
-        o.connect(g).connect(audio.out ?? ac.destination); o.start(t0); o.stop(t0 + 0.25);
-      }
-    }
-  };
   /** 鈴の聞こえる向き: 鹿のトロッコが分かれ道の中なら、その側。まだなら、まん中(前) */
   const bellSide = (): number => {
     if (!pu) return 0;
@@ -222,7 +190,7 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
   const elChase = q('chase'), elChaseName = q('chase-name'), elChaseM = q('chase-m'), elChaseBar = q('chase-bar');
   let toastTimer = 0;
   const toast = (msg: string, ms = 2400) => {
-    elToast.textContent = T(msg); elToast.classList.add('on');
+    elToast.textContent = msg; elToast.classList.add('on');
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => elToast.classList.remove('on'), ms);
   };
@@ -329,7 +297,7 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
     elSpeed.parentElement!.classList.toggle('fast', kmh >= 95);
     const name = track.nameAt(run.s);
     if (elSeg.textContent !== name) elSeg.textContent = name;
-    const [msg0, tone_] = alertText(), msg = T(msg0);
+    const [msg, tone_] = alertText();
     if (elAlert.textContent !== msg) elAlert.textContent = msg;
     elAlert.dataset.tone = tone_;
     elAlert.classList.toggle('on', msg !== '');
@@ -393,8 +361,8 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
     }
     paintStamina();
     const best = progress.get(level.id).best, why = FAIL_TEXT[run.reason === 'caught' && run.caughtBy === 'avalanche' ? 'caughtAvalanche' : run.reason];
-    q('r-title').textContent = cleared ? (pu ? `${friendName}を 止めた！` : `${level.goalName}に とうちゃく！`) : T(why?.[0] ?? 'ざんねん…');
-    q('r-tip').textContent = cleared ? '' : T(why?.[1] ?? '');
+    q('r-title').textContent = cleared ? (pu ? `${friendName}を 止めた！` : `${level.goalName}に とうちゃく！`) : why?.[0] ?? 'ざんねん…';
+    q('r-tip').textContent = cleared ? '' : why?.[1] ?? '';
     q('r-stars').textContent = cleared ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
     q('r-coins').textContent = `${run.coins} / ${silverTotal}` + (run.gold ? `　金 ${run.gold}` : '') + (run.premium ? '　◆' : '');
     q('r-max').textContent = `${Math.round(run.maxV * KMH)} km/h`;
@@ -405,7 +373,7 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
     if (saved) cont.textContent = `${saved.name}から つづける`;
     const next = q<HTMLAnchorElement>('next');
     next.hidden = !cleared || !nextLevel;
-    if (nextLevel) { next.href = `/cart/?level=${nextLevel.id}`; next.textContent = `次の面へ（${label(nextLevel.id)}）▶`; }
+    if (nextLevel) { next.href = `/cart/?level=${nextLevel.id}`; next.textContent = `次の面へ（${nextLevel.id}）▶`; }
     elResult.classList.toggle('fail', !cleared);
     elResult.classList.add('on');
   };
@@ -642,11 +610,10 @@ export function startCart(root: HTMLElement, level: CartLevel): () => void {
           toast(`チェックポイント！ ${c.name}`, 2200);
         }
       });
-      // レールのつぎ目の「ガタン ゴトン」(走った距離で鳴らす)。ソリは、鹿の首の鈴「シャン シャン」
+      // レールのつぎ目の「ガタン ゴトン」(走った距離で鳴らす)
       if (!run.air && run.s >= nextClack) {
-        nextClack = run.s + (xmas ? 9 : 12.5);
-        if (xmas) jingle(0.035 + speed * 0.03);
-        else { thud(0.07, 0.16 + speed * 0.2, 420); thud(0.07, 0.14 + speed * 0.2, 360, Math.min(0.22, 1.4 / Math.max(4, run.v))); }
+        nextClack = run.s + 12.5;
+        thud(0.07, 0.16 + speed * 0.2, 420); thud(0.07, 0.14 + speed * 0.2, 360, Math.min(0.22, 1.4 / Math.max(4, run.v)));
       }
     }
     if (loops) {

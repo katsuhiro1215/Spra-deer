@@ -16,7 +16,7 @@ export function CartShell() {
     let stop: (() => void) | undefined;
     let cancelled = false;
     // three.js はブラウザ側でだけ読み込む。面は /cart/?level=8-1 のように指定する(無ければ8-1)
-    Promise.all([import('../../cart/game.ts'), import('../../cart/levels.ts'), import('../../cart/xmas.ts')]).then(([game, levels, xmas]) => {
+    Promise.all([import('../../cart/game.ts'), import('../../cart/levels.ts')]).then(([game, levels]) => {
       if (cancelled || !ref.current) return;
       const id = new URLSearchParams(window.location.search).get('level') ?? '8-1';
       const level = levels.cartById(id) ?? levels.CART_LEVELS[0];
@@ -25,8 +25,6 @@ export function CartShell() {
       // 仲間の鹿の面は、その鹿を持っているときだけ
       const fr = unlockedBy(level.id);
       if (fr && !ownsFriend(fr.id)) { location.replace('/#worlds'); return; }
-      // クリスマス限定の面は 12月だけ(設計書 43章)
-      if (level.track.look === 'xmas' && !xmas.xmasOpen(new Date())) { location.replace('/#worlds'); return; }
       stop = game.startCart(ref.current, level);
       setReady(true);
     });
@@ -105,7 +103,7 @@ export function CartShell() {
 
         <div className="ks-overlay on" data-ks="start">
           <div className="ks-card">
-            <p className="ks-badge" data-ks="s-badge">WORLD 8 鹿と暴走トロッコ</p>
+            <p className="ks-badge">WORLD 8 鹿と暴走トロッコ</p>
             <h1 data-ks="s-title" />
             <p className="ks-lead" data-ks="s-lead" />
             <p className="ks-prem-note" data-ks="s-prem" />
