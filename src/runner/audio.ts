@@ -12,6 +12,8 @@ export function soundOn(): boolean {
 export const RUN_BGM = { url: '/assets/audio/run.mp3', loopStart: 16.02, loopEnd: 141.552, volume: 0.42 };
 /** DEER-10 Spra Deer trolley(WORLD 8 トロッコ。7.87〜64.36秒をくり返す) */
 export const CART_BGM = { url: '/assets/audio/cart.mp3', loopStart: 7.87, loopEnd: 64.36, volume: 0.42 };
+/** クリスマス限定「鹿ソリ 大滑走」(DEER-14 Spra Deer Santa Theme)。0〜47.94秒は はじめの1回だけ、47.94〜107.98秒(38小節・60秒)をくり返す */
+export const XMAS_BGM = { url: '/assets/audio/xmas.mp3', loopStart: 47.94, loopEnd: 107.98, volume: 0.42 };
 
 // splash(水たまり)・bell(仲間の鹿のトロッコの鈴)は、Owner が用意した効果音(SpraTheme/効果音。scripts/build-sfx.sh)
 export type Sfx = 'jump' | 'dash' | 'heal' | 'hit' | 'gold' | 'premium' | 'checkpoint' | 'splash' | 'bell';

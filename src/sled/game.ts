@@ -2,7 +2,7 @@
 import { Progress } from '../progress.ts';
 import { Wallet, clearRewards, waitText, STAMINA_MAX, STAMINA_FAIL } from '../wallet.ts';
 import { storageScope } from '../account/store.ts';
-import { CART_BGM, RunnerAudio } from '../runner/audio.ts';
+import { XMAS_BGM, RunnerAudio } from '../runner/audio.ts';
 import { BAL, Course, KMH, SledRun, type Input, type SledEvent, type SledLevel } from './sim.ts';
 import { SLED_LEVELS, xmasLabel } from './levels.ts';
 import { SledView } from './view.ts';
@@ -238,7 +238,7 @@ export function startSled(root: HTMLElement, level: SledLevel): () => void {
     q('r-reward').textContent = '';
     audio.ensure(); ac = audio.ctx;
     startWind();
-    audio.stopMusic(0); audio.startMusic(CART_BGM);
+    audio.stopMusic(0); audio.startMusic(XMAS_BGM);
     window.clearTimeout(resultTimer);
     run = new SledRun(course);
     if (from) run.restore(from.s, from);
